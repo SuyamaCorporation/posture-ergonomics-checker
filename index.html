@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>姿勢 エルゴノミクス チェッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .slider-bad { accent-color: #ef4444; }
+  .slider-ok { accent-color: #f59e0b; }
+  .slider-good { accent-color: #22c55e; }
+  .highlight-red { fill: rgba(239,68,68,0.4); stroke: #ef4444; stroke-width:2; }
+  .highlight-yellow { fill: rgba(245,158,11,0.3); stroke: #f59e0b; stroke-width:1.5; }
+  .body-part { transition: fill 0.4s, stroke 0.4s; }
+  canvas { max-width: 100%; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-6">
+  <h1 class="text-3xl font-bold text-center text-indigo-700 mb-2">🪑 姿勢 エルゴノミクス チェッカー</h1>
+  <p class="text-center text-gray-500 mb-6">人間工学に基づいて作業環境を評価し、健康的なワークスペースを実現します</p>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- 左: チェックリスト -->
+    <div class="lg:col-span-2 space-y-4">
+      <div class="bg-white rounded-2xl shadow p-5" id="checklist-container">
+        <h2 class="text-xl font-bold text-gray-700 mb-4">📋 エルゴノミクス チェックリスト</h2>
+        <div id="items-container" class="space-y-3"></div>
+      </div>
+
+      <!-- リマインダー設定 -->
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="text-lg font-bold text-gray-700 mb-3">⏰ チェックスケジュール設定</h2>
+        <div class="flex flex-wrap gap-3">
+          <div class="flex-1 min-w-48">
+            <label class="text-sm text-gray-600 block mb-1">頻度</label>
+            <select id="schedule-freq" class="w-full border rounded-lg px-3 py-2 text-sm" aria-label="チェック頻度">
+              <option value="daily">毎日</option>
+              <option value="weekly">週次（月曜日）</option>
+              <option value="biweekly">隔週</option>
+            </select>
+          </div>
+          <div class="flex-1 min-w-48">
+            <label class="text-sm text-gray-600 block mb-1">メモ</label>
+            <input id="schedule-memo" type="text" placeholder="リマインダーメモ..." class="w-full border rounded-lg px-3 py-2 text-sm" aria-label="リマインダーメモ">
+          </div>
+          <button onclick="saveSchedule()" class="self-end bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700 transition">保存</button>
+        </div>
+        <div id="schedule-saved" class="text-sm text-green-600 mt-2 hidden">✓ スケジュールを保存しました</div>
+      </div>
+
+      <!-- 改善アドバイス -->
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="text-lg font-bold text-gray-700 mb-3">💡 改善アドバイス</h2>
+        <div id="advice-container" class="space-y-2 text-sm text-gray-600">
+          <p class="text-gray-400">チェックリストを記入すると、改善アドバイスが表示されます。</p>
+        </div>
+      </div>
+
+      <!-- スコア推移グラフ -->
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="text-lg font-bold text-gray-700 mb-3">📈 スコア推移</h2>
+        <canvas id="history-chart" height="160" aria-label="スコア推移グラフ" role="img"></canvas>
+        <p id="no-history" class="text-gray-400 text-sm text-center mt-2">記録がありません。スコアを保存すると推移が表示されます。</p>
+      </div>
+    </div>
+
+    <!-- 右: スコア + SVG -->
+    <div class="space-y-4">
+      <!-- 総合スコア -->
+      <div class="bg-white rounded-2xl shadow p-5 text-center">
+        <h2 class="text-lg font-bold text-gray-700 mb-2">総合エルゴスコア</h2>
+        <div id="score-circle" class="relative inline-flex items-center justify-center w-32 h-32 mx-auto mb-3">
+          <svg width="128" height="128" viewBox="0 0 128 128" aria-hidden="true">
+            <circle cx="64" cy="64" r="56" fill="none" stroke="#e5e7eb" stroke-width="10"/>
+            <circle id="score-arc" cx="64" cy="64" r="56" fill="none" stroke="#6366f1" stroke-width="10"
+              stroke-dasharray="351.86" stroke-dashoffset="351.86" stroke-linecap="round"
+              transform="rotate(-90 64 64)"/>
+          </svg>
+          <span id="score-value" class="absolute text-3xl font-bold text-indigo-700">0</span>
+        </div>
+        <div id="score-label" class="text-lg font-semibold text-gray-500 mb-3">未評価</div>
+        <button onclick="saveScore()" class="w-full bg-indigo-600 text-white py-2 rounded-xl hover:bg-indigo-700 transition font-medium">スコアを保存</button>
+        <button onclick="resetAll()" class="w-full mt-2 bg-gray-100 text-gray-600 py-2 rounded-xl hover:bg-gray-200 transition text-sm">リセット</button>
+      </div>
+
+      <!-- 人体SVG -->
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="text-lg font-bold text-gray-700 mb-3 text-center">問題部位 ハイライト</h2>
+        <div class="flex justify-center">
+          <svg id="body-svg" width="140" height="320" viewBox="0 0 140 320" aria-label="人体姿勢シルエット" role="img">
+            <!-- 椅子 -->
+            <rect x="20" y="240" width="100" height="8" rx="3" fill="#9ca3af"/>
+            <rect x="20" y="248" width="10" height="50" rx="3" fill="#9ca3af"/>
+            <rect x="110" y="248" width="10" height="50" rx="3" fill="#9ca3af"/>
+            <rect x="25" y="200" width="8" height="45" rx="3" fill="#9ca3af"/>
+            <!-- 頭 -->
+            <ellipse id="part-head" cx="70" cy="38" rx="22" ry="26" class="body-part" fill="#fde68a" stroke="#d97706" stroke-width="1.5"/>
+            <!-- 首 -->
+            <rect id="part-neck" x="63" y="62" width="14" height="16" rx="4" class="body-part" fill="#fcd34d" stroke="#d97706" stroke-width="1.5"/>
+            <!-- 肩 -->
+            <path id="part-shoulder" d="M30 85 Q70 72 110 85 L108 105 Q70 92 32 105 Z" class="body-part" fill="#93c5fd" stroke="#3b82f6" stroke-width="1.5"/>
+            <!-- 上腕 -->
+            <rect id="part-upper-arm-l" x="18" y="88" width="16" height="55" rx="7" class="body-part" fill="#bfdbfe" stroke="#3b82f6" stroke-width="1.5"/>
+            <rect id="part-upper-arm-r" x="106" y="88" width="16" height="55" rx="7" class="body-part" fill="#bfdbfe" stroke="#3b82f6" stroke-width="1.5"/>
+            <!-- 前腕 -->
+            <rect id="part-forearm-l" x="20" y="145" width="13" height="45" rx="6" class="body-part" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/>
+            <rect id="part-forearm-r" x="107" y="145" width="13" height="45" rx="6" class="body-part" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/>
+            <!-- 胴体 -->
+            <path id="part-torso" d="M33 103 Q70 95 107 103 L105 210 Q70 218 35 210 Z" class="body-part" fill="#a7f3d0" stroke="#10b981" stroke-width="1.5"/>
+            <!-- 腰 -->
+            <rect id="part-lower-back" x="38" y="175" width="64" height="28" rx="6" class="body-part" fill="#6ee7b7" stroke="#10b981" stroke-width="1.5"/>
+            <!-- 太もも -->
+            <rect id="part-thigh-l" x="40" y="212" width="25" height="50" rx="8" class="body-part" fill="#c4b5fd" stroke="#7c3aed" stroke-width="1.5"/>
+            <rect id="part-thigh-r" x="75" y="212" width="25" height="50" rx="8" class="body-part" fill="#c4b5fd" stroke="#7c3aed" stroke-width="1.5"/>
+            <!-- 目 -->
+            <circle cx="62" cy="35" r="3" fill="#1e293b"/>
+            <circle cx="78" cy="35" r="3" fill="#1e293b"/>
+            <path d="M62 48 Q70 53 78 48" stroke="#1e293b" stroke-width="1.5" fill="none"/>
+          </svg>
+        </div>
+        <div id="body-legend" class="mt-3 text-xs text-gray-500 space-y-1">
+          <div class="flex items-center gap-2"><span class="inline-block w-3 h-3 rounded bg-red-400"></span>要改善</div>
+          <div class="flex items-center gap-2"><span class="inline-block w-3 h-3 rounded bg-yellow-400"></span>まあまあ</div>
+          <div class="flex items-center gap-2"><span class="inline-block w-3 h-3 rounded bg-green-200"></span>良い</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ITEMS = [
+  // モニター
+  { id:'monitor_height', label:'モニター高さ', desc:'目線がモニター上端と同じか少し下', category:'monitor', parts:['part-head','part-neck'], advice:'モニターを目の高さに合わせましょう。スタンドや台を使って調整してください。' },
+  { id:'monitor_distance', label:'モニター距離', desc:'腕を伸ばした距離（50〜70cm）', category:'monitor', parts:['part-head'], advice:'モニターを50〜70cmの距離に置きましょう。近すぎると目が疲れます。' },
+  { id:'monitor_tilt', label:'モニター角度', desc:'わずかに後ろに傾けて反射を防ぐ', category:'monitor', parts:['part-head'], advice:'モニターを10〜20度後傾させると目の疲れを軽減できます。' },
+  { id:'monitor_glare', label:'画面の反射・ちらつき', desc:'窓やライトの映り込みがない', category:'monitor', parts:['part-head'], advice:'ブルーライトカットフィルターや反射防止シートの使用を検討してください。' },
+  // 椅子
+  { id:'chair_height', label:'椅子の高さ', desc:'足が床に完全につき、膝が90度', category:'chair', parts:['part-thigh-l','part-thigh-r'], advice:'椅子の高さを調整し、足が床にしっかり着くようにしましょう。' },
+  { id:'chair_back', label:'腰サポート（ランバーサポート）', desc:'腰のカーブに沿ったサポート', category:'chair', parts:['part-lower-back'], advice:'ランバーサポートを腰のくぼみに当てるか、クッションを活用しましょう。' },
+  { id:'chair_depth', label:'椅子の奥行き', desc:'背もたれに当てると膝裏に2〜3cm隙間', category:'chair', parts:['part-thigh-l','part-thigh-r'], advice:'椅子の座面奥行きを調整し、膝裏が圧迫されないようにしましょう。' },
+  { id:'chair_armrest', label:'アームレスト', desc:'肘が自然に90度・肩がリラックス', category:'chair', parts:['part-shoulder','part-upper-arm-l','part-upper-arm-r'], advice:'アームレストを肘の高さに合わせて肩の緊張を和らげましょう。' },
+  // キーボード・マウス
+  { id:'keyboard_pos', label:'キーボード位置', desc:'肘が90度・手首が真っ直ぐ', category:'keyboard', parts:['part-forearm-l','part-forearm-r'], advice:'キーボードは肘と同じ高さに置き、手首パッドの使用も検討しましょう。' },
+  { id:'mouse_pos', label:'マウス位置', desc:'キーボードと同じ高さ・体に近い', category:'keyboard', parts:['part-forearm-r'], advice:'マウスをキーボードと同じ高さに置き、肩への負担を減らしましょう。' },
+  { id:'wrist_posture', label:'手首の姿勢', desc:'手首が曲がらず中立位置', category:'keyboard', parts:['part-forearm-l','part-forearm-r'], advice:'リストレストを使用し、入力中の手首の屈曲を避けてください。' },
+  // 姿勢
+  { id:'back_straight', label:'背筋の伸び', desc:'背骨が自然なS字カーブを保つ', category:'posture', parts:['part-torso','part-lower-back'], advice:'こまめに姿勢を意識し、背中が丸まったら椅子の背もたれを使いましょう。' },
+  { id:'shoulder_relax', label:'肩のリラックス', desc:'肩が上がらず自然に下がっている', category:'posture', parts:['part-shoulder'], advice:'1時間に1回、肩をぐるっと回してリセットしましょう。' },
+  { id:'neck_posture', label:'首の前傾', desc:'耳が肩の真上（ストレートネック対策）', category:'posture', parts:['part-neck','part-head'], advice:'モニターを目の高さに上げ、顎を引いて首の前傾を防ぎましょう。' },
+  { id:'hip_posture', label:'骨盤の立て方', desc:'骨盤が前後に傾かず垂直', category:'posture', parts:['part-lower-back','part-torso'], advice:'骨盤が後傾しないよう、座骨で座ることを意識しましょう。' },
+  // 照明・環境
+  { id:'lighting', label:'作業照明', desc:'手元が明るく目への負担が少ない', category:'env', parts:[], advice:'デスクライトを利用し、モニターの輝度と周辺照明のバランスを取りましょう。' },
+  { id:'ambient_light', label:'室内照明', desc:'モニターと周囲の輝度差が小さい', category:'env', parts:[], advice:'作業時は室内照明を適切な明るさに保ち、暗すぎ・明るすぎを避けましょう。' },
+  // 休憩・習慣
+  { id:'break_freq', label:'休憩頻度', desc:'50〜60分に1回は立ち上がる', category:'habit', parts:[], advice:'ポモドーロテクニック（25分作業+5分休憩）を試してみましょう。' },
+  { id:'eye_rest', label:'目の休憩（20-20-20ルール）', desc:'20分ごとに20フィート先を20秒見る', category:'habit', parts:['part-head'], advice:'20-20-20ルールを実践し、目の緊張を定期的にほぐしましょう。' },
+  { id:'stretch', label:'ストレッチ実施', desc:'首・肩・背中を1日1回以上ストレッチ', category:'habit', parts:['part-neck','part-shoulder','part-torso'], advice:'デスクストレッチを毎時間少なくとも2〜3分行いましょう。' },
+  { id:'foot_support', label:'足のサポート', desc:'フットレスト使用または床に平置き', category:'chair', parts:['part-thigh-l','part-thigh-r'], advice:'足が床に届かない場合はフットレストを使用しましょう。' },
+  { id:'document_holder', label:'書類ホルダー', desc:'書類をモニター横に立てて首の回転を防ぐ', category:'keyboard', parts:['part-neck'], advice:'書類スタンドを使い、紙とモニターを同じ視線高さに揃えましょう。' },
+];
+
+const VALUES = {};
+ITEMS.forEach(item => VALUES[item.id] = 1);
+
+function loadData() {
+  const saved = localStorage.getItem('ergo_values');
+  if (saved) Object.assign(VALUES, JSON.parse(saved));
+  const sched = localStorage.getItem('ergo_schedule');
+  if (sched) {
+    const s = JSON.parse(sched);
+    document.getElementById('schedule-freq').value = s.freq || 'daily';
+    document.getElementById('schedule-memo').value = s.memo || '';
+  }
+}
+
+function saveSchedule() {
+  const freq = document.getElementById('schedule-freq').value;
+  const memo = document.getElementById('schedule-memo').value;
+  localStorage.setItem('ergo_schedule', JSON.stringify({ freq, memo }));
+  const el = document.getElementById('schedule-saved');
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 2000);
+}
+
+function renderItems() {
+  const container = document.getElementById('items-container');
+  container.innerHTML = '';
+  const categories = [
+    { key:'monitor', label:'🖥 モニター設定' },
+    { key:'chair', label:'🪑 椅子・座位' },
+    { key:'keyboard', label:'⌨️ キーボード・マウス' },
+    { key:'posture', label:'🧍 姿勢' },
+    { key:'env', label:'💡 照明・環境' },
+    { key:'habit', label:'⏱ 休憩・習慣' },
+  ];
+  categories.forEach(cat => {
+    const catItems = ITEMS.filter(i => i.category === cat.key);
+    if (!catItems.length) return;
+    const section = document.createElement('div');
+    section.innerHTML = `<div class="text-sm font-bold text-gray-500 uppercase tracking-wide mt-3 mb-2">${cat.label}</div>`;
+    catItems.forEach(item => {
+      const v = VALUES[item.id];
+      const colorClass = v === 0 ? 'slider-bad' : v === 1 ? 'slider-ok' : 'slider-good';
+      const labelText = v === 0 ? '要改善' : v === 1 ? 'まあまあ' : '良い';
+      const labelColor = v === 0 ? 'text-red-500' : v === 1 ? 'text-yellow-500' : 'text-green-500';
+      const div = document.createElement('div');
+      div.className = 'flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50';
+      div.innerHTML = `
+        <div class="flex-1">
+          <div class="font-medium text-sm text-gray-700">${item.label}</div>
+          <div class="text-xs text-gray-400">${item.desc}</div>
+        </div>
+        <div class="flex items-center gap-2 w-44">
+          <input type="range" min="0" max="2" value="${v}"
+            class="${colorClass} w-28"
+            aria-label="${item.label}の評価"
+            onchange="updateValue('${item.id}', this.value)">
+          <span class="text-xs font-semibold ${labelColor} w-12 text-right" id="lbl-${item.id}">${labelText}</span>
+        </div>`;
+      section.appendChild(div);
+    });
+    container.appendChild(section);
+  });
+}
+
+function updateValue(id, val) {
+  VALUES[id] = parseInt(val);
+  localStorage.setItem('ergo_values', JSON.stringify(VALUES));
+  const lbl = document.getElementById('lbl-' + id);
+  const text = val == 0 ? '要改善' : val == 1 ? 'まあまあ' : '良い';
+  const color = val == 0 ? 'text-red-500' : val == 1 ? 'text-yellow-500' : 'text-green-500';
+  lbl.textContent = text;
+  lbl.className = `text-xs font-semibold ${color} w-12 text-right`;
+  const slider = lbl.previousElementSibling;
+  slider.className = (val == 0 ? 'slider-bad' : val == 1 ? 'slider-ok' : 'slider-good') + ' w-28';
+  updateScore();
+  updateBodyHighlight();
+  updateAdvice();
+}
+
+function computeScore() {
+  const total = ITEMS.length * 2;
+  const sum = Object.values(VALUES).reduce((a, b) => a + parseInt(b), 0);
+  return Math.round((sum / total) * 100);
+}
+
+function updateScore() {
+  const score = computeScore();
+  document.getElementById('score-value').textContent = score;
+  const arc = document.getElementById('score-arc');
+  const circumference = 351.86;
+  arc.style.strokeDashoffset = circumference - (score / 100) * circumference;
+  const color = score >= 75 ? '#22c55e' : score >= 50 ? '#f59e0b' : '#ef4444';
+  arc.style.stroke = color;
+  const label = score >= 80 ? '優秀' : score >= 65 ? '良好' : score >= 50 ? '普通' : score >= 35 ? '要改善' : '危険';
+  const labelColor = score >= 75 ? 'text-green-600' : score >= 50 ? 'text-yellow-600' : 'text-red-600';
+  const el = document.getElementById('score-label');
+  el.textContent = label;
+  el.className = `text-lg font-semibold ${labelColor} mb-3`;
+}
+
+function updateBodyHighlight() {
+  const partScores = {};
+  ITEMS.forEach(item => {
+    item.parts.forEach(part => {
+      if (!partScores[part]) partScores[part] = [];
+      partScores[part].push(VALUES[item.id]);
+    });
+  });
+  // Reset all parts
+  document.querySelectorAll('.body-part').forEach(el => {
+    el.style.fill = '';
+    el.style.stroke = '';
+  });
+  Object.entries(partScores).forEach(([part, scores]) => {
+    const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+    const el = document.getElementById(part);
+    if (!el) return;
+    if (avg < 0.8) { el.style.fill = 'rgba(239,68,68,0.5)'; el.style.stroke = '#ef4444'; }
+    else if (avg < 1.5) { el.style.fill = 'rgba(245,158,11,0.4)'; el.style.stroke = '#f59e0b'; }
+    else { el.style.fill = 'rgba(34,197,94,0.25)'; el.style.stroke = '#22c55e'; }
+  });
+}
+
+function updateAdvice() {
+  const bad = ITEMS.filter(i => VALUES[i.id] === 0);
+  const ok = ITEMS.filter(i => VALUES[i.id] === 1);
+  const container = document.getElementById('advice-container');
+  if (!bad.length && !ok.length) {
+    container.innerHTML = '<p class="text-green-600 font-medium">✅ 全項目が良好です！このワークスペースを維持しましょう。</p>';
+    return;
+  }
+  let html = '';
+  if (bad.length) {
+    html += '<p class="font-semibold text-red-600 mb-1">🚨 要改善項目</p>';
+    bad.forEach(item => {
+      html += `<div class="bg-red-50 border border-red-200 rounded-lg p-2 mb-1"><span class="font-medium text-red-700">${item.label}:</span> <span class="text-gray-600">${item.advice}</span></div>`;
+    });
+  }
+  if (ok.length) {
+    html += '<p class="font-semibold text-yellow-600 mt-2 mb-1">⚠️ 改善の余地あり</p>';
+    ok.slice(0, 5).forEach(item => {
+      html += `<div class="bg-yellow-50 border border-yellow-200 rounded-lg p-2 mb-1"><span class="font-medium text-yellow-700">${item.label}:</span> <span class="text-gray-600">${item.advice}</span></div>`;
+    });
+  }
+  container.innerHTML = html;
+}
+
+function saveScore() {
+  const score = computeScore();
+  const history = JSON.parse(localStorage.getItem('ergo_history') || '[]');
+  const today = new Date().toLocaleDateString('ja-JP', { month:'numeric', day:'numeric' });
+  history.push({ date: today, score });
+  if (history.length > 30) history.splice(0, history.length - 30);
+  localStorage.setItem('ergo_history', JSON.stringify(history));
+  drawHistoryChart();
+  alert(`スコア ${score} を保存しました！`);
+}
+
+function drawHistoryChart() {
+  const history = JSON.parse(localStorage.getItem('ergo_history') || '[]');
+  const canvas = document.getElementById('history-chart');
+  const noHistory = document.getElementById('no-history');
+  if (!history.length) { noHistory.classList.remove('hidden'); canvas.classList.add('hidden'); return; }
+  noHistory.classList.add('hidden');
+  canvas.classList.remove('hidden');
+  canvas.width = canvas.parentElement.clientWidth || 400;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const W = canvas.width, H = canvas.height;
+  const pad = { t:10, b:30, l:35, r:10 };
+  const chartW = W - pad.l - pad.r, chartH = H - pad.t - pad.b;
+  // Grid
+  ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+  [0,25,50,75,100].forEach(v => {
+    const y = pad.t + chartH - (v / 100) * chartH;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + chartW, y); ctx.stroke();
+    ctx.fillStyle = '#9ca3af'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(v, pad.l - 4, y + 3);
+  });
+  if (history.length === 1) {
+    ctx.fillStyle = '#6366f1';
+    ctx.beginPath();
+    ctx.arc(pad.l + chartW / 2, pad.t + chartH - (history[0].score / 100) * chartH, 5, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  const step = chartW / (history.length - 1);
+  // Line
+  ctx.beginPath(); ctx.strokeStyle = '#6366f1'; ctx.lineWidth = 2;
+  history.forEach((h, i) => {
+    const x = pad.l + i * step, y = pad.t + chartH - (h.score / 100) * chartH;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  // Area fill
+  ctx.beginPath();
+  history.forEach((h, i) => {
+    const x = pad.l + i * step, y = pad.t + chartH - (h.score / 100) * chartH;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.lineTo(pad.l + (history.length - 1) * step, pad.t + chartH);
+  ctx.lineTo(pad.l, pad.t + chartH); ctx.closePath();
+  ctx.fillStyle = 'rgba(99,102,241,0.1)'; ctx.fill();
+  // Dots + labels
+  history.forEach((h, i) => {
+    const x = pad.l + i * step, y = pad.t + chartH - (h.score / 100) * chartH;
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+    const color = h.score >= 75 ? '#22c55e' : h.score >= 50 ? '#f59e0b' : '#ef4444';
+    ctx.fillStyle = color; ctx.fill();
+    ctx.fillStyle = '#374151'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(h.date, x, H - 4);
+  });
+}
+
+function resetAll() {
+  if (!confirm('全ての評価をリセットしますか？')) return;
+  ITEMS.forEach(item => VALUES[item.id] = 1);
+  localStorage.removeItem('ergo_values');
+  renderItems();
+  updateScore();
+  updateBodyHighlight();
+  updateAdvice();
+}
+
+loadData();
+renderItems();
+updateScore();
+updateBodyHighlight();
+updateAdvice();
+drawHistoryChart();
+window.addEventListener('resize', drawHistoryChart);
+</script>
+</body>
+</html>
